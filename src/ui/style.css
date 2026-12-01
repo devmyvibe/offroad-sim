@@ -128,3 +128,30 @@ input[type=range] { width: 160px; }
 
 /* Full-screen overlays must let drags through to the 3D view; only their buttons take input. */
 #ui > .hud, #ui > .touch, #ui > .hud-toast { pointer-events: none; }
+
+.hud-lock { padding: 6px 8px; border-radius: 8px; font-weight: 800; font-size: 14px; background: #8a2a1a; }
+.hud-lock.slip { background: #c23b1f; }
+.hud-mode.slip { outline: 2px solid var(--danger); }
+
+/* ---------- garage ---------- */
+.menu.garage-mode { justify-content: flex-end; background: linear-gradient(to left, rgba(10,8,5,0.55), rgba(10,8,5,0) 70%); }
+/* Panel always on the physical right so the truck stays visible on the left in both languages. */
+.menu.garage-mode { direction: ltr; }
+[dir="rtl"] .menu.garage-mode .panel { direction: rtl; }
+.panel.garage { width: min(470px, 100%); max-height: calc(100vh - 32px); }
+.garage .cat { margin: 10px 0 4px; }
+.garage .cat-title { font-size: 13px; opacity: 0.75; margin-bottom: 4px; }
+.garage .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.garage .opts .chip { margin: 0; }
+.garage .chip[disabled] { opacity: 0.35; cursor: not-allowed; }
+.garage .part-desc { font-size: 12px; opacity: 0.7; margin-top: 3px; min-height: 1em; }
+.garage .stats { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 10px; align-items: center; margin: 10px 0 8px; font-size: 12.5px; }
+.garage .cat { margin: 7px 0 2px; }
+.garage .bar { height: 7px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.garage .bar > i { display: block; height: 100%; background: var(--accent); }
+.garage .bar > i.down { background: var(--danger); }
+.garage .bar > i.up { background: var(--ok); }
+.garage .stat-val { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.garage .warn { font-size: 12px; color: #ffcf7a; margin: 4px 0; }
+.garage .engine-name { font-size: 12px; opacity: 0.7; }
+@media (max-width: 700px) { .menu.garage-mode { justify-content: center; align-items: flex-end; background: linear-gradient(to top, rgba(10,8,5,0.7), rgba(10,8,5,0) 60%); } .panel.garage { max-height: 58vh; } }

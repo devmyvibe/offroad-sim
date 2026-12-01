@@ -7,7 +7,7 @@ export interface HudRunInfo { timeMs: number; next: number; total: number; beari
 /** In-game overlay: speed, gear, drive mode, inclinometer, timer, checkpoint compass, toasts. */
 export class Hud {
   readonly el: HTMLElement;
-  private speedEl!: HTMLElement; private gearEl!: HTMLElement; private modeEl!: HTMLElement; private rpmBar!: HTMLElement;
+  private speedEl!: HTMLElement; private gearEl!: HTMLElement; private modeEl!: HTMLElement; private lockEl!: HTMLElement; private rpmBar!: HTMLElement;
   private timeEl!: HTMLElement; private cpEl!: HTMLElement; private compass!: HTMLElement; private distEl!: HTMLElement; private runBox!: HTMLElement;
   private pitchEl!: HTMLElement; private rollEl!: HTMLElement; private truckIcon!: HTMLElement;
   private toastEl!: HTMLElement; private bigEl!: HTMLElement;
@@ -30,6 +30,7 @@ export class Hud {
       </div>
       <div class="hud-dash">
         <div class="hud-mode" id="hud-mode">4H</div>
+        <div class="hud-lock" id="hud-lock"></div>
         <div class="hud-speed"><span class="val" id="hud-speed">0</span><span class="lbl" data-k="hud.kmh"></span></div>
         <div class="hud-gear"><span class="lbl" data-k="hud.gear"></span><span class="val" id="hud-gear">1</span></div>
         <div class="hud-rpm"><div class="bar" id="hud-rpm"></div></div>
@@ -38,7 +39,7 @@ export class Hud {
       <div class="hud-big" id="hud-big"></div>`;
     parent.appendChild(this.el);
     const q = (id: string) => this.el.querySelector<HTMLElement>('#' + id)!;
-    this.speedEl = q('hud-speed'); this.gearEl = q('hud-gear'); this.modeEl = q('hud-mode'); this.rpmBar = q('hud-rpm');
+    this.speedEl = q('hud-speed'); this.gearEl = q('hud-gear'); this.modeEl = q('hud-mode'); this.lockEl = q('hud-lock'); this.rpmBar = q('hud-rpm');
     this.timeEl = q('hud-time'); this.cpEl = q('hud-cp'); this.compass = q('hud-arrow'); this.distEl = q('hud-dist'); this.runBox = this.el.querySelector('.hud-run')!;
     this.pitchEl = q('hud-pitch'); this.rollEl = q('hud-roll'); this.truckIcon = q('hud-truck');
     this.toastEl = q('hud-toast'); this.bigEl = q('hud-big');
@@ -59,6 +60,9 @@ export class Hud {
     this.gearEl.textContent = t.gear < 0 ? this.i18n.t('hud.gearR') : t.gear === 0 ? this.i18n.t('hud.gearN') : String(t.gear);
     this.modeEl.textContent = t.mode;
     this.modeEl.dataset.mode = t.mode;
+    this.lockEl.textContent = t.lockState === 2 ? '🔒F+R' : t.lockState === 1 ? '🔒R' : '';
+    this.lockEl.classList.toggle('hidden', t.lockState === 0);
+    this.lockEl.classList.toggle('slip', t.tractionUse < 0.7 && t.throttle > 0.2);
     this.rpmBar.style.width = `${Math.min(100, (t.rpm / 4400) * 100)}%`;
     this.rpmBar.classList.toggle('hot', t.rpm > 3800);
     this.pitchEl.textContent = `${Math.round(t.pitchDeg)}°`;

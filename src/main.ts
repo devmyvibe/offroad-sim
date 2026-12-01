@@ -10,6 +10,7 @@ import { loadSurfaceTextures } from './terrain/TextureSet';
 import { buildTerrainGeometry, createTerrainCollider } from './terrain/TerrainMesh';
 import { DesertSky } from './world/Sky';
 import { Vehicle } from './vehicle/Vehicle';
+import { resolveSpec, sanitizeBuild, type Build } from './vehicle/Build';
 import { buildObstacles } from './world/Obstacles';
 import { buildProps } from './world/Props';
 import { RockField, createRockMaterial } from './world/Rocks';
@@ -52,6 +53,7 @@ class App {
   audio!: VehicleAudio;
   i18n!: I18n;
   mode: Mode = 'menu';
+  build!: Build;
   camMode: 'chase' | 'cockpit' | 'free' = 'chase';
   runner: TrailRunner | null = null;
   markers: TrailMarkers | null = null;
@@ -119,9 +121,8 @@ class App {
     this.sky.setFogFar(settings.preset.fogFar);
     settings.onChange(() => { this.sky.setShadowQuality(settings.preset.shadowMapSize, settings.preset.shadows); this.sky.setFogFar(settings.preset.fogFar); });
 
-    this.vehicle = new Vehicle(physics, this.map.terrain, scene, new THREE.Vector3(0, this.map.hm.sample(0, 0) + 1.1, 0), Math.PI * 0.75);
-    window.__vehicle = this.vehicle;
-    this.vehicle.onMessage((k) => this.hud.toast(this.i18n.t(k)));
+    this.build = this.loadBuild();
+    this.makeVehicle(new THREE.Vector3(0, 0, 0), Math.PI * 0.75);
 
     this.chase = new ChaseCamera(camera, this.map.terrain);
     this.look = new MouseLook(game.canvas);
@@ -141,6 +142,8 @@ class App {
       resume: () => this.resume(),
       restart: () => { if (this.runner) this.startTrail(this.runner.def); else this.startFree(); },
       toMenu: () => this.toMenu(),
+      getBuild: () => this.build,
+      setBuild: (b) => this.setBuild(b),
     });
     for (const t of TRAILS) this.menu.setTrailLength(t.id, this.map.paths.get(t.id)!.length);
 
@@ -150,6 +153,38 @@ class App {
     this.applyTestParams();
     if (this.mode === 'menu') this.toMenu();
     game.start();
+  }
+
+  /* ---------- garage ---------- */
+
+  /** Saved build, with test-hook overrides: ?lift=3&tire=33&tread=MT&engine=swap&gears=5.29&lockers=both */
+  private loadBuild(): Build {
+    const b: Record<string, unknown> = { ...(this.game.save.data.build ?? {}) };
+    for (const k of ['lift', 'tire', 'tread', 'engine', 'gears', 'lockers']) {
+      const v = this.params.get(k);
+      if (v !== null) b[k] = k === 'lift' || k === 'tire' ? Number(v) : v;
+    }
+    return sanitizeBuild(b as Partial<Build>);
+  }
+
+  /** (Re)create the truck from the current build at a pose. */
+  private makeVehicle(pos: THREE.Vector3, heading: number): void {
+    const mode = this.vehicle?.mode;
+    this.vehicle?.dispose();
+    const { physics, scene } = this.game;
+    this.vehicle = new Vehicle(physics, this.map.terrain, scene, resolveSpec(this.build), new THREE.Vector3(pos.x, this.map.terrain.sample(pos.x, pos.z) + 1.4, pos.z), heading);
+    this.vehicle.reset(pos, heading);
+    if (mode) this.vehicle.setMode(mode);
+    window.__vehicle = this.vehicle;
+    this.vehicle.onMessage((k) => this.hud?.toast(this.i18n.t(k)));
+  }
+
+  setBuild(b: Build): void {
+    this.build = sanitizeBuild(b);
+    this.game.save.setBuild(this.build);
+    const heading = this.vehicle ? Math.atan2(this.vehicle.forward.x, this.vehicle.forward.z) : Math.PI * 0.75;
+    this.makeVehicle(new THREE.Vector3(0, 0, 0), this.mode === 'menu' ? Math.PI * 0.75 : heading);
+    this.chase?.snap();
   }
 
   /* ---------- flow ---------- */
@@ -240,6 +275,7 @@ class App {
       case 'driveModeDown': this.vehicle.cycleMode(-1); break;
       case 'reset': this.resetVehicle(); break;
       case 'headlights': this.vehicle.setHeadlights(true); break;
+      case 'locker': this.vehicle.cycleLockers(); break;
       case 'camera': this.camMode = this.camMode === 'chase' ? 'cockpit' : 'chase'; this.look.reset(); this.chase.snap(); break;
       case 'debug':
         this.camMode = this.camMode === 'free' ? 'chase' : 'free';
@@ -275,7 +311,14 @@ class App {
       this.menuOrbit += dt * 0.12;
       const r = 9, y = v.position.y + 2.2;
       camera.position.set(v.position.x + Math.cos(this.menuOrbit) * r, y, v.position.z + Math.sin(this.menuOrbit) * r);
-      camera.lookAt(v.position.x, v.position.y + 0.6, v.position.z);
+      if (this.menu.screen === 'garage') {
+        // Closer, lower orbit with the truck framed left of the parts panel.
+        const r2 = 7.2, ang = this.menuOrbit * 0.6;
+        camera.position.set(v.position.x + Math.cos(ang) * r2, v.position.y + 1.3, v.position.z + Math.sin(ang) * r2);
+        const right = new THREE.Vector3().subVectors(v.position, camera.position).cross(new THREE.Vector3(0, 1, 0)).normalize();
+        const wide = window.innerWidth > 700;
+        camera.lookAt(v.position.x + right.x * (wide ? 2.6 : 0), v.position.y + (wide ? 0.4 : -0.9), v.position.z + right.z * (wide ? 2.6 : 0));
+      } else camera.lookAt(v.position.x, v.position.y + 0.6, v.position.z);
     } else if (this.camMode === 'chase') {
       this.look.update(dt, v.telemetry.speedKmh > 8);
       if (camera.near !== 0.3) { camera.near = 0.3; camera.updateProjectionMatrix(); }
@@ -366,6 +409,7 @@ class App {
     }
     const modeParam = p.get('mode');
     if (modeParam === '2H' || modeParam === '4H' || modeParam === '4L') this.vehicle.setMode(modeParam);
+    if (p.has('lock')) this.vehicle.setLockState(Number(p.get('lock')));
     const apTrail = p.get('autopilot');
     if (apTrail && this.map.paths.has(apTrail)) this.ap = { path: this.map.paths.get(apTrail)!, throttle: Number(p.get('throttle') ?? 0.7), cap: Number(p.get('cap') ?? 30) / 3.6, t: 0, stuckFor: 0 };
     const drive = p.get('drive');

@@ -33,7 +33,8 @@ npm run preview    # serve dist/
 | Throttle / brake-reverse | W/S or ↑/↓ | right pedals |
 | Steer | A/D or ←/→ | left slider |
 | Handbrake | Space | P |
-| Drive mode 2H → 4H → 4L → 2H | B | ◀ 2H / 4L ▶ |
+| Drive mode 2H → 4H → 4L → 2H | B | 2H/4H/4L |
+| Diff lockers (if fitted in the garage) | X | 🔒 |
 | Camera (chase / cockpit) | C | 📷 |
 | Look around / zoom | Mouse drag / wheel, double-click resets | Drag screen / pinch |
 | Reset to last checkpoint | R | ↺ |
@@ -77,6 +78,10 @@ Example:
 npm run dev -- --port 5199
 node scripts/screenshot.mjs menu --url="http://localhost:5199/?lang=he"
 ```
+
+## Garage
+
+The main menu's Garage fits parts that change the physics, not just the look: lift (0/2/3/4"), tyres (31/33/35", AT/MT), engine (stock / tuned / 4JX1 swap), axle ratio (4.56/4.88/5.29) and diff lockers (stock rear LSD, rear locker, front+rear). Diffs are simulated per axle (open / limited-slip / locked) behind a locked centre, so a lifted wheel on an open axle really does waste the engine's power. See `src/vehicle/Build.ts`.
 
 ## Tuning
 

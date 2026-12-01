@@ -26,8 +26,8 @@ export class TouchControls {
         <button class="t-btn" data-act="pause">☰</button>
         <button class="t-btn" data-act="camera">📷</button>
         <button class="t-btn" data-act="reset">↺</button>
-        <button class="t-btn wide" data-act="driveModeDown">◀ 2H</button>
-        <button class="t-btn wide" data-act="driveModeUp">4L ▶</button>
+        <button class="t-btn wide" data-act="driveModeUp">2H/4H/4L</button>
+        <button class="t-btn" data-act="locker">🔒</button>
       </div>
       <div class="t-steer" id="t-steer"><div class="t-track"><div class="t-knob" id="t-knob"></div></div><div class="t-hint" data-k="hud.steer"></div></div>
       <div class="t-pedals">

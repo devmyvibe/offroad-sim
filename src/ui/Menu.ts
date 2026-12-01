@@ -4,8 +4,9 @@ import type { Settings, Quality } from '../core/Settings';
 import type { Save } from '../core/Save';
 import { TRAILS, type TrailDef } from '../trails/trails';
 import type { RunResult } from '../trails/TrailRunner';
+import { OPTIONS, STOCK_BUILD, MIN_LIFT_FOR_TIRE, buildStats, buildWarnings, type Build, type BuildStats } from '../vehicle/Build';
 
-export type MenuScreen = 'main' | 'trails' | 'settings' | 'controls' | 'pause' | 'finish' | 'none';
+export type MenuScreen = 'main' | 'trails' | 'settings' | 'controls' | 'pause' | 'finish' | 'garage' | 'none';
 
 export interface MenuActions {
   startTrail(def: TrailDef): void;
@@ -13,6 +14,8 @@ export interface MenuActions {
   resume(): void;
   restart(): void;
   toMenu(): void;
+  getBuild(): Build;
+  setBuild(b: Build): void;
 }
 
 /** DOM menus: main, trail picker, settings, controls, pause, finish. */
@@ -34,6 +37,7 @@ export class Menu {
   show(screen: MenuScreen): void {
     this.screen = screen;
     this.el.classList.toggle('hidden', screen === 'none');
+    this.el.classList.toggle('garage-mode', screen === 'garage');
     this.render();
   }
 
@@ -50,6 +54,7 @@ export class Menu {
           <div class="stars-total">${t('menu.totalStars')}: <b>${this.save.totalStars()}</b> / ${TRAILS.length * 3}</div>
           <button class="btn primary" data-a="trails">${t('menu.trails')}</button>
           <button class="btn" data-a="free">${t('menu.freeRoam')}</button>
+          <button class="btn" data-a="garage">🔧 ${t('menu.garage')}</button>
           <button class="btn" data-a="settings">${t('menu.settings')}</button>
           <button class="btn" data-a="controls">${t('menu.controls')}</button>
           <div class="lang-row"><button class="chip ${this.i18n.lang === 'he' ? 'on' : ''}" data-lang="he">עברית</button><button class="chip ${this.i18n.lang === 'en' ? 'on' : ''}" data-lang="en">English</button></div>
@@ -102,10 +107,54 @@ export class Menu {
           <button class="btn" data-a="tomenu">${t('menu.toMenu')}</button></div>`;
         break;
       }
+      case 'garage': html = this.garageHtml(); break;
       case 'none': html = ''; break;
     }
     this.el.innerHTML = html;
     this.bind();
+  }
+
+  private garageHtml(): string {
+    const t = (k: string, v?: Record<string, string | number>) => this.i18n.t(k, v);
+    const b = this.actions.getBuild();
+    const st = buildStats(b), base = buildStats(STOCK_BUILD);
+    const chip = (part: keyof Build, v: string | number, label: string, disabled = false) =>
+      `<button class="chip ${String(b[part]) === String(v) ? 'on' : ''}" data-part="${part}" data-v="${v}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+    const cat = (part: keyof Build, opts: (string | number)[], label: (v: string | number) => string, dis: (v: string | number) => boolean = () => false) =>
+      `<div class="cat"><div class="cat-title">${t('garage.' + part)}</div><div class="opts">${opts.map((v) => chip(part, v, label(v), dis(v))).join('')}</div>
+       <div class="part-desc">${t(`garage.${part}.${b[part]}.d`)}</div></div>`;
+    type Row = [string, keyof BuildStats, string, number, number, 1 | -1];
+    const rows: Row[] = [
+      ['garage.s.power', 'powerHp', 'hp', 80, 200, 1],
+      ['garage.s.torque', 'torqueNm', 'Nm', 200, 360, 1],
+      ['garage.s.pull', 'pullKn', 'kN', 15, 45, 1],
+      ['garage.s.crawl', 'crawlRatio', ':1', 30, 45, 1],
+      ['garage.s.top', 'topSpeedKmh', 'km/h', 100, 175, 1],
+      ['garage.s.clearAxle', 'clearanceAxleCm', 'cm', 15, 32, 1],
+      ['garage.s.clearBody', 'clearanceBodyCm', 'cm', 25, 50, 1],
+      ['garage.s.travel', 'travelCm', 'cm', 20, 32, 1],
+      ['garage.s.tip', 'tipDeg', '°', 38, 48, 1],
+      ['garage.s.mass', 'massKg', 'kg', 2000, 2250, -1],
+    ];
+    const statsHtml = rows.map(([k, f, unit, lo, hi, better]) => {
+      const v = st[f] as number, v0 = base[f] as number;
+      const pct = Math.max(4, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+      const cls = v === v0 ? '' : (v - v0) * better > 0 ? 'up' : 'down';
+      return `<span>${t(k)}</span><div class="bar"><i class="${cls}" style="width:${pct}%"></i></div><span class="stat-val">${v}${unit === ':1' ? ':1' : ' ' + unit}</span>`;
+    }).join('');
+    const warns = buildWarnings(b).map((w) => `<div class="warn">⚠ ${t(w)}</div>`).join('');
+    return `<div class="panel garage"><h2>🔧 ${t('menu.garage')}</h2>
+      ${cat('lift', OPTIONS.lift, (v) => (v === 0 ? t('garage.stock') : `${v}"`))}
+      ${cat('tire', OPTIONS.tire, (v) => `${v}"`, (v) => MIN_LIFT_FOR_TIRE[v as 31 | 33 | 35] > b.lift)}
+      ${cat('tread', OPTIONS.tread, (v) => t(`garage.tread.${v}`))}
+      ${cat('engine', OPTIONS.engine, (v) => t(`garage.engine.${v}`))}
+      ${cat('gears', OPTIONS.gears, (v) => String(v))}
+      ${cat('lockers', OPTIONS.lockers, (v) => t(`garage.lockers.${v}`))}
+      ${warns}
+      <div class="engine-name">${st.engineName}</div>
+      <div class="stats">${statsHtml}</div>
+      <button class="btn" data-a="stock">${t('garage.reset')}</button>
+      <button class="btn primary" data-a="main">${t('menu.back')}</button></div>`;
   }
 
   private bind(): void {
@@ -118,11 +167,25 @@ export class Menu {
         case 'settings-pause': this.show('settings'); this.el.querySelector<HTMLElement>('[data-a="main"]')!.dataset.a = 'pause'; this.bind(); break;
         case 'pause': this.show('pause'); break;
         case 'controls': this.show('controls'); break;
+        case 'garage': this.show('garage'); break;
+        case 'stock': this.actions.setBuild({ ...STOCK_BUILD }); this.render(); break;
         case 'free': this.actions.freeRoam(); break;
         case 'resume': this.actions.resume(); break;
         case 'restart': this.actions.restart(); break;
         case 'tomenu': this.actions.toMenu(); break;
       }
+    });
+    on('[data-part]', (e) => {
+      if (e.hasAttribute('disabled')) return;
+      const key = e.dataset.part as keyof Build;
+      const raw = e.dataset.v!;
+      const b = { ...this.actions.getBuild() } as Record<string, unknown>;
+      b[key] = key === 'lift' || key === 'tire' ? Number(raw) : raw;
+      const nb = b as unknown as Build;
+      // Lowering the lift below what the tyres need drops to the biggest tyre that fits.
+      if (key === 'lift' && nb.lift < MIN_LIFT_FOR_TIRE[nb.tire]) nb.tire = OPTIONS.tire.filter((t) => MIN_LIFT_FOR_TIRE[t] <= nb.lift).pop() ?? 31;
+      this.actions.setBuild(nb);
+      this.render();
     });
     on('[data-trail]', (e) => this.actions.startTrail(TRAILS.find((d) => d.id === e.dataset.trail)!));
     on('[data-lang]', (e) => { this.settings.set('lang', e.dataset.lang as 'he' | 'en'); this.i18n.setLang(e.dataset.lang as 'he' | 'en'); });

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { TROOPER } from './TrooperSpec';
+import type { VehicleSpec } from './TrooperSpec';
 
 /**
  * Procedural Isuzu Trooper (2nd gen, UBS, LWB) built from reference photos:
@@ -17,9 +17,11 @@ export interface VehicleVisual {
   headlights: THREE.SpotLight[];
   /** windows material, so the cockpit view can make it clearer from inside */
   glass?: THREE.MeshPhysicalMaterial;
+  /** suspension/axle meshes that follow the wheel hubs each frame */
+  rig?: { update(hubs: THREE.Vector3[]): void };
 }
 
-export function buildTrooperVisual(): VehicleVisual {
+export function buildTrooperVisual(spec: VehicleSpec): VehicleVisual {
   const root = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ color: 0x2f5c47, metalness: 0.6, roughness: 0.35, envMapIntensity: 1.3 });
   const cladding = new THREE.MeshStandardMaterial({ color: 0x5e5b57, metalness: 0.05, roughness: 0.9 });
@@ -74,9 +76,10 @@ export function buildTrooperVisual(): VehicleVisual {
     // Side steps.
     box(0.28, 0.05, 2.0, cladding, s * (HW + 0.1), floorY - 0.06, -0.3, 0.02);
     // Wheel-arch flares: half torus over each wheel.
-    for (const wz of [TROOPER.wheelbase / 2, -TROOPER.wheelbase / 2]) {
-      const flare = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.055, 8, 18, Math.PI), cladding);
-      flare.position.set(s * (HW + 0.02), TROOPER.wheelY - 0.3, wz); flare.rotation.y = Math.PI / 2; flare.castShadow = true; root.add(flare);
+    for (const wz of [spec.wheelbase / 2, -spec.wheelbase / 2]) {
+      const fr = Math.max(0.52, spec.wheelRadius + 0.11);
+      const flare = new THREE.Mesh(new THREE.TorusGeometry(fr, 0.055, 8, 18, Math.PI), cladding);
+      flare.position.set(s * (HW + 0.02 + (spec.wheelWidth - 0.26) * 0.5), -0.52 + (fr - 0.52) * 0.35, wz); flare.rotation.y = Math.PI / 2; flare.castShadow = true; root.add(flare);
     }
     // Roof rails.
     box(0.06, 0.07, 2.5, black, s * 0.68, roofY + 0.09, cabC + 0.05, 0.02);
@@ -115,7 +118,7 @@ export function buildTrooperVisual(): VehicleVisual {
 
   // --- Wheels: tyre + shoulder rings + 5-spoke rim ---
   const wheels: THREE.Object3D[] = [];
-  const R = TROOPER.wheelRadius, TW = TROOPER.wheelWidth;
+  const R = spec.wheelRadius, TW = spec.wheelWidth;
   const tireGeo = new THREE.CylinderGeometry(R, R, TW, 32).rotateZ(Math.PI / 2);
   const shoulderGeo = new THREE.TorusGeometry(R - 0.05, 0.05, 8, 32).rotateY(Math.PI / 2);
   const rimGeo = new THREE.CylinderGeometry(0.235, 0.235, TW * 0.5, 20).rotateZ(Math.PI / 2);
@@ -159,7 +162,78 @@ export function buildTrooperVisual(): VehicleVisual {
     l.position.set(x, beltY - 0.17, fz); l.target.position.set(x, -0.6, fz + 12);
     root.add(l, l.target); headlights.push(l);
   }
-  return { root, wheels, steeringWheel, eye, headlights, glass };
+  const rig = buildRunningGear(root, spec, black);
+  return { root, wheels, steeringWheel, eye, headlights, glass, rig };
 }
 
 class BoxGeometry extends THREE.BoxGeometry {}
+
+/**
+ * Ladder frame, IFS front (diff + half-shafts + lower arms), solid rear axle
+ * with diff pumpkin, driveshafts, and a shock + coil per corner. Body-fixed
+ * parts are static; the rest is re-aimed at the wheel hubs every frame, so a
+ * lift kit visibly opens the gap and articulation is visible.
+ */
+function buildRunningGear(root: THREE.Group, spec: VehicleSpec, black: THREE.Material) {
+  const steel = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, metalness: 0.6, roughness: 0.55 });
+  const shockMat = new THREE.MeshStandardMaterial({ color: 0xd6b21e, metalness: 0.4, roughness: 0.45 }); // aftermarket yellow
+  const coilMat = new THREE.MeshStandardMaterial({ color: 0x9c1c1c, metalness: 0.5, roughness: 0.5 });
+  const g = new THREE.Group(); root.add(g);
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = true; g.add(mesh); return mesh; };
+  const unitCyl = (r: number) => new THREE.CylinderGeometry(r, r, 1, 10);
+  const UP = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
+  const link = (m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
+    tmp.subVectors(b, a); const len = tmp.length() || 1e-3;
+    m.position.addVectors(a, b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(UP, tmp.multiplyScalar(1 / len));
+    m.scale.set(1, len, 1);
+  };
+  const frameY = -0.5;
+  // Frame rails + crossmembers (static).
+  for (const x of [-0.44, 0.44]) { const r = add(new THREE.BoxGeometry(0.08, 0.14, 4.1), steel); r.position.set(x, frameY, -0.05); }
+  for (const z of [1.7, 0.4, -0.9, -2.0]) { const c = add(new THREE.BoxGeometry(0.9, 0.08, 0.08), steel); c.position.set(0, frameY, z); }
+  const hz = spec.wheelbase / 2;
+  // Front IFS: diff fixed to the frame.
+  const fDiff = add(new THREE.SphereGeometry(0.13, 12, 10), steel); fDiff.position.set(0.08, frameY - 0.08, hz);
+  const halfShafts = [add(unitCyl(0.028), steel), add(unitCyl(0.028), steel)];
+  const lowerArms = [add(unitCyl(0.03), black), add(unitCyl(0.03), black)];
+  // Rear solid axle.
+  const rAxle = add(unitCyl(0.055), steel);
+  const rDiff = add(new THREE.SphereGeometry(0.16, 14, 10), steel);
+  // Driveshafts from the transfer case.
+  const tcase = add(new THREE.BoxGeometry(0.22, 0.2, 0.3), steel); tcase.position.set(0, frameY - 0.05, 0.25);
+  const rShaft = add(unitCyl(0.035), steel), fShaft = add(unitCyl(0.03), steel);
+  // Shocks and coils.
+  const shocks = [0, 1, 2, 3].map(() => add(unitCyl(0.028), shockMat));
+  const coilGeo = (() => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 120; i++) { const t = i / 120, a = t * Math.PI * 2 * 6; pts.push(new THREE.Vector3(Math.cos(a) * 0.075, t - 0.5, Math.sin(a) * 0.075)); }
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.012, 5, false);
+  })();
+  const coils = [0, 1, 2, 3].map(() => add(coilGeo, coilMat));
+  const hx = spec.track / 2;
+  const mounts = [[hx * 0.72, hz - 0.1], [-hx * 0.72, hz - 0.1], [hx * 0.62, -hz + 0.12], [-hx * 0.62, -hz + 0.12]].map(([x, z]) => new THREE.Vector3(x, frameY + 0.12, z));
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  return {
+    update(hubs: THREE.Vector3[]) {
+      // IFS: half-shafts and lower arms from the frame to each front hub.
+      for (let i = 0; i < 2; i++) {
+        link(halfShafts[i], fDiff.position, hubs[i]);
+        a.set(Math.sign(hubs[i].x) * 0.38, frameY - 0.12, hz); b.copy(hubs[i]).setY(hubs[i].y - 0.12);
+        link(lowerArms[i], a, b);
+      }
+      // Rear axle follows both hubs (a solid axle tilts with articulation).
+      link(rAxle, hubs[2], hubs[3]);
+      c.lerpVectors(hubs[2], hubs[3], 0.5); c.x += 0.06; rDiff.position.copy(c); rDiff.quaternion.copy(rAxle.quaternion);
+      link(rShaft, tcase.position, c);
+      link(fShaft, tcase.position, fDiff.position);
+      // Shocks + coils: frame mount → just inboard of the hub.
+      for (let i = 0; i < 4; i++) {
+        b.copy(hubs[i]); b.x *= 0.82; b.y += 0.05;
+        link(shocks[i], mounts[i], b);
+        link(coils[i], mounts[i], c.lerpVectors(mounts[i], b, 0.7));
+        coils[i].scale.x = coils[i].scale.z = 1;
+      }
+    },
+  };
+}

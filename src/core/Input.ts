@@ -21,7 +21,8 @@ export type InputAction =
   | 'reset'
   | 'pause'
   | 'headlights'
-  | 'debug';
+  | 'debug'
+  | 'locker';
 
 type ActionHandler = (action: InputAction) => void;
 
@@ -62,6 +63,7 @@ export class Input {
     if (down && !e.repeat) {
       switch (code) {
         case 'KeyB': this.fire('driveModeUp'); break;
+        case 'KeyX': this.fire('locker'); break;
         case 'KeyC': this.fire('camera'); break;
         case 'KeyR': this.fire('reset'); break;
         case 'Escape': this.fire('pause'); break;

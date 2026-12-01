@@ -6,6 +6,8 @@ export interface TrailResult {
 
 export interface SaveData {
   trails: Record<string, TrailResult>;
+  /** garage build (see vehicle/Build.ts), stored loosely and sanitized on load */
+  build?: Record<string, unknown>;
 }
 
 const KEY = 'offroad-sim.save.v1';
@@ -39,6 +41,8 @@ export class Save {
     this.trail(id).attempts++;
     this.flush();
   }
+
+  setBuild(b: object): void { this.data.build = { ...b }; this.flush(); }
 
   totalStars(): number {
     return Object.values(this.data.trails).reduce((a, t) => a + t.stars, 0);
